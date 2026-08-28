@@ -2,9 +2,9 @@
 
 **Proyecto:** Plataforma Rymel
 **Cliente:** Rymel
-**Versión:** 1.0.0
+**Versión:** 1.1.0
 **Autor:** Alex Pinaida
-**Fecha:** 2026-05-06
+**Fecha:** 2026-08-28
 
 ---
 
@@ -38,6 +38,14 @@ graph TB
         M9[9 · Diseños]
         M10[10 · Plantillas y Hojas]
         M11[11 · Costos]
+        M14[14 · Ítems fantasma]
+        M15[15 · Listas de materiales]
+    end
+
+    subgraph Administración avanzada
+        M13[13 · Administración de plantillas]
+        M16[16 · Reglas del código de diseño]
+        M17[17 · Ciclo de vida de fórmulas]
     end
 
     subgraph Servicios Especializados
@@ -52,6 +60,11 @@ graph TB
     M9 --> M12
     M9 --> M10
     M9 --> M11
+    M9 --> M16
+    M13 --> M10
+    M17 --> M12
+    M15 --> M8
+    M14 --> M9
 ```
 
 ---
@@ -352,6 +365,9 @@ stateDiagram-v2
 **Reglas**
 
 - RN-TPL-01: Las hojas pertenecen a una plantilla; eliminar plantilla elimina sus hojas en cascada.
+- RN-TPL-02: La biblioteca que consume `project-front` devuelve **únicamente plantillas publicadas**. El comportamiento es reversible mediante la variable `TEMPLATE_LIBRARY_PUBLISHED_ONLY`.
+
+> La autoría de las plantillas se administra desde `project-admin` y se describe en §3.13.
 
 ---
 
@@ -402,6 +418,231 @@ stateDiagram-v2
 
 ---
 
+### 3.13 Módulo 13 — Administración de plantillas de diseño (`design.template-admin`)
+
+| Atributo | Valor |
+|----------|-------|
+| **Responsabilidad** | Autoría, validación, publicación y versionado de las plantillas que `project-front` usa como base de los cálculos de diseño. |
+| **Entidades** | `Template`, `Sheet`, `TemplateDraft`, `TemplateRevision` |
+| **Roles autorizados** | `ADMIN` |
+| **Prefijo** | `admin/templates` |
+
+#### 3.13.1 Modelo borrador–publicación
+
+Las filas de `template` y `sheet` contienen **siempre la versión publicada**. Mientras se edita, el documento completo vive en `template_draft`. De ahí se derivan tres propiedades:
+
+- Un administrador puede trabajar durante días sin que los diseñadores vean estados intermedios.
+- Publicar es un volcado atómico del borrador, no una secuencia de escrituras parciales que pueda quedar a medias.
+- Descartar los cambios es borrar una fila, no reconstruir el estado anterior.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Borrador: crear
+    Borrador --> Borrador: editar hojas y celdas
+    Borrador --> Publicada: publicar (si valida)
+    Publicada --> Borrador: editar de nuevo
+    Borrador --> Publicada: descartar borrador
+    Publicada --> [*]: baja lógica
+```
+
+#### 3.13.2 Operaciones
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `admin/templates` | Listado con búsqueda y filtros. |
+| GET | `admin/templates/:id` | Detalle: el borrador si lo hay, y si no, lo publicado. |
+| POST | `admin/templates` | Crear una plantilla, que nace en borrador. |
+| PUT | `admin/templates/:id` | Actualizar metadatos. |
+| DELETE | `admin/templates/:id` | Baja lógica; su código queda libre. |
+| POST | `admin/templates/:id/sheets` | Añadir una hoja al borrador. |
+| PUT | `admin/templates/:id/sheets` | Fijar la lista de hojas y su orden. |
+| PUT | `admin/templates/:id/sheets/:name` | Guardar el contenido de una hoja. |
+| DELETE | `admin/templates/:id/sheets/:name` | Quitar una hoja del borrador. |
+| POST | `admin/templates/:id/publish` | Validar y publicar; no publica si hay diagnósticos. |
+| DELETE | `admin/templates/:id/draft` | Descartar los cambios sin publicar. |
+| POST | `admin/templates/:id/duplicate` | Copiar la plantilla como borrador, con código nuevo. |
+| GET | `admin/templates/:id/revisions` | Instantáneas guardadas. |
+| POST | `admin/templates/:id/revisions/:revisionId/restore` | Traer una instantánea al borrador, sin tocar lo publicado. |
+
+`PUT admin/templates/:id/sheet-order` se conserva como alias obsoleto de `PUT admin/templates/:id/sheets`.
+
+#### 3.13.3 Reglas
+
+- RN-TPA-01: Una plantilla sin hojas no se puede publicar.
+- RN-TPA-02: El código de una plantilla es único entre las no dadas de baja.
+- RN-TPA-03: Publicar guarda antes una instantánea de lo que se sustituye, de modo que toda versión publicada es recuperable.
+- RN-TPA-04: El servidor vuelve a validar el documento al publicar. La validación del navegador es inmediata y no gasta red, pero no es la autoridad sobre lo que entra a la base.
+- RN-TPA-05: Restaurar una instantánea la deja en el borrador; lo publicado no cambia hasta que se publique de nuevo.
+
+#### 3.13.4 Editor de plantillas (`project-admin`)
+
+Réplica funcional de la hoja de cálculo del diseñador, sobre la misma rejilla de **250 filas × 50 columnas**:
+
+| Capacidad | Detalle |
+|-----------|---------|
+| Rejilla virtualizada | Solo se pinta lo visible más las filas y columnas inmovilizadas. |
+| Paneles inmovilizados | Respeta `freezeRow` / `freezeColumn` de la hoja. |
+| Barra de fórmulas | Controlada: refleja lo que se escribe en la celda y viceversa. |
+| Modo fórmula | Se enciende solo al escribir `=`. Permite insertar la referencia de una celda señalándola y formar rangos marcando sus dos extremos. |
+| Catálogo de funciones | Ofrece **las fórmulas de diseño asignadas al subtipo**, las mismas que ve el diseñador, con sus variables como marcadores. |
+| Formato | Negrita, color de texto, color de fondo, bordes y decimales. |
+| Regiones y vinculaciones | Zonas de semielaborados, tablas de catálogo y enlaces de celda a campos del elemento. |
+| Diagnósticos | Panel permanente con los problemas del documento, sin consultar al servidor. |
+| Vista previa | Resuelve las fórmulas de diseño contra el servidor, bajo demanda. |
+| Historial | Deshacer y rehacer sobre instantáneas del documento. |
+| Decimales con coma | Detecta las celdas afectadas y las normaliza. |
+
+---
+
+### 3.14 Módulo 14 — Ítems fantasma (`phantom-item`)
+
+| Atributo | Valor |
+|----------|-------|
+| **Responsabilidad** | Mantener el catálogo de ítems fantasma —agrupadores de materiales que SAP consume como una sola referencia— con sus componentes. |
+| **Entidades** | `PhantomItem`, `PhantomItemComponent` |
+| **Roles autorizados** | `ADMIN`, `DESIGN`, `NORM` (lectura); `ADMIN` (escritura) |
+
+#### 3.14.1 Estructura de la rejilla
+
+El módulo reproduce la plantilla de trabajo del cliente: una rejilla de columnas **A a T** donde conviven tres ámbitos distintos.
+
+| Ámbito | Columnas | Naturaleza |
+|--------|----------|------------|
+| Cabecera | A–F, H, J, L | Un solo valor por ítem, repetido visualmente en cada fila. Editar en cualquier fila actualiza todas. |
+| Longitud | G, I, K | **Calculadas, nunca almacenadas.** Miden la referencia y las dos descripciones. |
+| Componente | M–T | Una fila por material del ítem. |
+
+Las columnas derivadas traen una fórmula por defecto: la referencia se compone como `="F-"&A&"-"&B&"-"&C&D`, la descripción corta como `="FANTASMA "&C`, y las longitudes con `=LARGO(...)`. El usuario puede sustituir cualquiera de ellas; la sustitución se guarda en `formula_overrides` y solo entonces existe.
+
+#### 3.14.2 Operaciones
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `phantom-items` | Listado paginado. |
+| GET | `phantom-items/:id` | Detalle con sus componentes. |
+| POST | `phantom-items` | Crear con sus componentes. |
+| PUT | `phantom-items/:id` | Editar; si se envían componentes, reemplaza la lista. |
+| DELETE | `phantom-items/:id` | Baja lógica del ítem y sus componentes. |
+| POST | `phantom-items/:id/components` | Añadir un componente al final. |
+| PUT | `phantom-items/components/:componentId` | Editar un componente. |
+| DELETE | `phantom-items/components/:componentId` | Baja lógica de un componente. |
+| GET | `phantom-items/columns` | Columnas esperadas por la plantilla de importación. |
+| GET | `phantom-items/template` | Descarga la plantilla vacía en `.xlsx`. |
+| GET | `phantom-items/export` | Exporta el catálogo en el formato de la plantilla. |
+| POST | `phantom-items/import` | Importa un `.xlsx` (máximo 10 MB). |
+
+La importación admite dos modos: **`create`**, que reporta como omitido el ítem que ya existe, y **`upsert`**, que lo actualiza y reemplaza sus componentes.
+
+#### 3.14.3 Reglas
+
+- RN-FAN-01: El código del ítem (`item_code`) es su identificador de negocio y es único.
+- RN-FAN-02: Un componente sin código de componente no se guarda: esa columna es su identidad.
+- RN-FAN-03: Las longitudes nunca se persisten. Se calculan al leer, midiendo el campo que indique la fórmula del registro o, si no la hay, el campo por defecto de la columna.
+- RN-FAN-04: La referencia tiene un límite de longitud configurable por registro (40 o 50); las descripciones tienen límites fijos de 40 y 20.
+
+---
+
+### 3.15 Módulo 15 — Listas de materiales (`bill-of-materials`)
+
+| Atributo | Valor |
+|----------|-------|
+| **Responsabilidad** | Definir listas de materiales como árboles de semielaborados con su cantidad. |
+| **Entidades** | `BillOfMaterials`, `BillOfMaterialsNode` |
+| **Roles autorizados** | `ADMIN`, `NORM` (escritura); `DESIGN` (lectura) |
+
+**Operaciones**
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `bill-of-materials` | Listado. |
+| GET | `bill-of-materials/search` | Búsqueda. |
+| GET | `bill-of-materials/:id` | Detalle con su árbol de nodos. |
+| POST | `bill-of-materials` | Crear. |
+| PATCH | `bill-of-materials/:id` | Editar cabecera. |
+| DELETE | `bill-of-materials/:id` | Baja lógica. |
+| POST | `bill-of-materials/:id/nodes` | Añadir un nodo. |
+| PATCH | `bill-of-materials/nodes/:nodeId` | Editar un nodo. |
+| DELETE | `bill-of-materials/nodes/:nodeId` | Quitar un nodo. |
+
+**Reglas**
+
+- RN-BOM-01: Cada nodo apunta a un semielaborado y puede tener un nodo padre, lo que permite anidar la lista a cualquier profundidad.
+- RN-BOM-02: Eliminar un nodo con hijos elimina la rama completa.
+
+---
+
+### 3.16 Módulo 16 — Reglas del código de diseño (`design-code-rules`)
+
+| Atributo | Valor |
+|----------|-------|
+| **Responsabilidad** | Mantener los catálogos con los que se compone automáticamente el código de un diseño. |
+| **Entidades** | `DesignCodePowerLetter`, `DesignCodePrimaryTensionLetter`, `DesignCodeSecondaryTensionLetter`, `DesignCodeSapSegmentMapping`, `DesignCodeSuffixFormat` |
+| **Roles autorizados** | `ADMIN` |
+
+El código se ensambla en un orden fijo:
+
+```
+fase + letra de potencia + letra de tensión primaria + letra de tensión secundaria
+     + año + [token de desambiguación] + MO + material de devanado
+     + "-" + país + " " + segmento final
+```
+
+Cada catálogo expone el mismo juego de operaciones (`GET`, `POST`, `PUT/:id`, `DELETE/:id`) bajo `design-code-rules/`:
+
+| Catálogo | Recurso |
+|----------|---------|
+| Letras de potencia | `power-letters` |
+| Letras de tensión primaria | `primary-tension-letters` |
+| Letras de tensión secundaria | `secondary-tension-letters` |
+| Mapeo de segmentos SAP | `sap-segment-mappings` |
+| Formatos de sufijo | `suffix-formats` |
+
+**Reglas**
+
+- RN-DCR-01: Las letras de potencia y de tensión se asignan por rango: un valor cae en un único tramo.
+- RN-DCR-02: El segmento final proviene de la referencia SAP del elemento, descompuesta por guiones.
+
+---
+
+### 3.17 Módulo 17 — Ciclo de vida de las fórmulas de diseño (`design.design-function-admin`)
+
+| Atributo | Valor |
+|----------|-------|
+| **Responsabilidad** | Autoría, versionado, asignación y auditoría de las fórmulas de diseño cifradas. |
+| **Entidades** | `DesignFunction`, `DesignFunctionVersion`, `DesignSubTypeFunction`, `DesignFunctionAccessLog`, `SubDesignRecalculation` |
+| **Roles autorizados** | `ADMIN` |
+| **Prefijo** | `admin/design-functions` |
+
+**Operaciones**
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| GET | `admin/design-functions` | Listado. **No incluye la expresión en ninguna forma.** |
+| GET | `admin/design-functions/:id` | Detalle para editar, con la expresión en claro. Cada lectura queda auditada. |
+| GET | `admin/design-functions/:id/impact` | A cuántos subtipos, diseños y sub-diseños alcanza un cambio. |
+| GET | `admin/design-functions/:id/versions` | Historial de versiones. |
+| POST | `admin/design-functions` | Crear una fórmula con su versión 1. |
+| PUT | `admin/design-functions/:id` | Cambiar nombre, código, descripción o tipo. No publica versión. |
+| POST | `admin/design-functions/:id/versions` | Publicar una versión nueva de la expresión. |
+| POST | `admin/design-functions/:id/versions/:version/restore` | Recuperar una versión anterior. |
+| POST | `admin/design-functions/test` | Evaluar una expresión con valores de prueba, sin guardar nada. |
+| PUT | `admin/design-functions/:id/subtypes` | Dejar la fórmula asignada exactamente a estos subtipos. |
+| DELETE | `admin/design-functions/:id` | Baja lógica. |
+| POST | `admin/design-functions/:id/restore` | Deshacer la baja lógica. |
+| GET | `admin/design-functions/stale/sub-designs` | Sub-diseños calculados con una versión que ya no es la vigente. |
+| POST | `admin/design-functions/recalculate` | Recalcular sub-diseños desactualizados. |
+| GET | `admin/design-functions/sub-designs/:subDesignId/last-recalculation` | Último recálculo de un sub-diseño. |
+
+**Reglas**
+
+- RN-FUN-01: La expresión solo sale del servidor por el detalle de edición, y esa lectura queda registrada con usuario, versión, resultado y fecha.
+- RN-FUN-02: La expresión se valida y se cifra antes de guardarse. La validación comprueba la forma `y = …` y que la sintaxis sea analizable, **no que las funciones invocadas existan**.
+- RN-FUN-03: Publicar una versión no recalcula los sub-diseños existentes. El recálculo es una operación explícita, precedida por la consulta de impacto.
+- RN-FUN-04: Dos códigos de fórmula no pueden ser ambiguos entre sí dentro de un mismo subtipo; el catálogo rechaza de entrada los que colisionarían al analizar una celda.
+- RN-FUN-05: Las funciones disponibles dentro de una expresión son las de `mathjs`, no las de la hoja de cálculo. `SUMA`, `SI`, `REDONDEAR` y `RAIZ` no existen en ese contexto.
+
+---
+
 ## 4. Aplicaciones frontend
 
 ### 4.1 `project-front` — Aplicación de operación
@@ -440,23 +681,58 @@ stateDiagram-v2
 
 #### 4.2.1 Responsabilidades funcionales
 
-- Acceso restringido al rol `ADMIN`.
-- Dashboard general del sistema.
+La consola dejó de ser una herramienta de usuarios y roles para convertirse en el lugar donde se administra el **conocimiento de ingeniería** de la plataforma:
+
 - Gestión completa de usuarios.
+- **Autoría de las fórmulas de diseño**: expresión cifrada, variables, constantes, versiones, asignación a subtipos, análisis de impacto y recálculo.
+- **Autoría de las plantillas de diseño**: el editor tipo hoja de cálculo que produce lo que `project-front` carga como base de los cálculos.
+- **Ítems fantasma**: catálogo con su rejilla A–T, importación y exportación en `.xlsx`.
+- **Listas de materiales**: árboles de semielaborados.
+- **Reglas del código de diseño**: los catálogos con los que se compone automáticamente el código.
 
 #### 4.2.2 Estructura de pantallas
 
 | Pantalla | Ruta | Roles | Propósito |
 |----------|------|-------|-----------|
 | Login | `/login` | público | Autenticación |
-| Dashboard | `/dashboard` | ADMIN | Métricas generales |
-| Usuarios | `/users` | ADMIN | CRUD + activación |
+| Dashboard | `/dashboard` | autenticado | Métricas generales |
+| Usuarios | `/users` | autenticado | CRUD + activación |
+| Listas de materiales | `/bom` | autenticado | Catálogo de listas |
+| Detalle de lista | `/bom/:id` | autenticado | Árbol de semielaborados |
+| Reglas del código | `/design-code-rules` | ADMIN | Catálogos de composición del código |
+| Fórmulas | `/formulas` | ADMIN | Ciclo de vida de las fórmulas de diseño |
+| Plantillas | `/templates` | ADMIN | Listado, publicación y duplicado |
+| Editor de plantilla | `/templates/:id` | ADMIN | Edición tipo hoja de cálculo |
+| Ítems fantasma | `/phantom-items` | ADMIN, DESIGN, NORM | Catálogo, importación y exportación |
+| Editor de fantasma | `/phantom-items/:id` | ADMIN, DESIGN, NORM | Cabecera y rejilla de componentes |
 
 #### 4.2.3 Estado
 
 - **Zustand** persiste sesión en `localStorage` (claves de token y datos de usuario).
-- **TanStack React Query** gestiona el estado servidor (`useUsers`, `useAuth`).
+- **TanStack React Query** gestiona el estado servidor.
 - **Axios interceptors** inyectan token y manejan respuesta 401 → redirección al login.
+- El editor de plantillas mantiene su propio estado de documento con historial de deshacer y rehacer, un único libro plano indexado por referencia calificada (`Hoja!A1`) y un único grafo de dependencias para toda la plantilla.
+
+#### 4.2.4 Paquetes compartidos que consume
+
+| Paquete | Uso en la consola |
+|---------|-------------------|
+| `@rymel/formula-engine` | Cálculo de la rejilla de plantillas y de la de ítems fantasma, grafo de dependencias, análisis estático y construcción de fórmulas señalando celdas. |
+| `@rymel/design-template` | Lectura y escritura del documento de plantilla, validación previa a la publicación y normalización de decimales. |
+
+---
+
+### 4.3 Consumo de los paquetes compartidos
+
+Los tres componentes que calculan fórmulas lo hacen con el mismo código. La tabla recoge qué usa cada uno:
+
+| Componente | Uso |
+|------------|-----|
+| `project-front` | Hoja de cálculo del diseñador: evaluación, recálculo por dependencias, referencias entre hojas e instancias, y carga de plantillas a través del contrato. |
+| `project-admin` | Editor de plantillas y rejilla de ítems fantasma. |
+| `project-back` | Recálculo de diseños en el servidor y validación de una plantilla al publicarla. |
+
+La consecuencia buscada es que un diseño recalculado en el servidor y el mismo diseño abierto en el navegador den el mismo número. Antes de la extracción no había forma de garantizarlo.
 
 ---
 
@@ -476,6 +752,11 @@ stateDiagram-v2
 | Plantillas | ✔ | — | ✔ |
 | Costos | ✔ | — | ✔ |
 | Function Engine | (interno) | (interno) | (interno) |
+| Administración de plantillas | ✔ | — | — |
+| Ítems fantasma | ✔ | lectura | lectura |
+| Listas de materiales | ✔ | ✔ | lectura |
+| Reglas del código de diseño | ✔ | — | — |
+| Ciclo de vida de fórmulas | ✔ | — | — |
 
 ---
 
@@ -532,6 +813,11 @@ stateDiagram-v2
 | RF-080 .. RF-082 | M7 |
 | RF-090 .. RF-093 | `project-admin` |
 | RF-100 .. RF-104 | `project-front` |
+| RF-105 .. RF-113 | M13 |
+| RF-114 .. RF-120 | M14 |
+| RF-121 .. RF-123 | M15 |
+| RF-124 .. RF-126 | M16 |
+| RF-127 .. RF-133 | M17 |
 
 ---
 
@@ -540,3 +826,4 @@ stateDiagram-v2
 | Versión | Fecha | Autor | Descripción del cambio |
 |---------|-------|-------|------------------------|
 | 1.0.0 | 2026-05-06 | Alex Pinaida | Línea base inicial: especificación funcional de los 12 módulos backend, las 2 aplicaciones frontend y el microservicio Function Engine, con matriz de roles y trazabilidad SRS. |
+| 1.1.0 | 2026-08-28 | Alex Pinaida | Cinco módulos nuevos: administración de plantillas de diseño (M13), ítems fantasma (M14), listas de materiales (M15), reglas del código de diseño (M16) y ciclo de vida de las fórmulas de diseño (M17). Reescritura de §4.2 (`project-admin`), que pasa de consola de usuarios a consola de autoría de ingeniería. Nueva §4.3 sobre el consumo de los paquetes compartidos. Mapa funcional, matriz de roles y trazabilidad actualizados. |
