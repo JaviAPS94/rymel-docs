@@ -2,9 +2,9 @@
 
 **Proyecto:** Plataforma Rymel
 **Cliente:** Rymel
-**Versión:** 1.0.0
+**Versión:** 1.1.0
 **Autor:** Alex Pinaida
-**Fecha:** 2026-05-06
+**Fecha:** 2026-08-28
 **Estado:** Línea base — Avance funcional y técnico
 
 ---
@@ -222,6 +222,60 @@ graph LR
 | **RF-103** | La aplicación debe restringir el acceso a cada pantalla según el rol del usuario autenticado. | Alta |
 | **RF-104** | La aplicación debe presentar los datos de manera reactiva mediante caché de RTK Query. | Media |
 
+### 3.12 Administración de plantillas de diseño
+
+| ID | Requerimiento | Prioridad |
+|----|---------------|-----------|
+| **RF-105** | El sistema debe permitir crear, editar, duplicar y dar de baja plantillas de diseño desde la consola administrativa. | Alta |
+| **RF-106** | El sistema debe mantener el trabajo en curso como **borrador**, separado de la versión publicada, de modo que editar una plantilla no altere lo que ven los diseñadores. | Alta |
+| **RF-107** | El sistema debe validar la plantilla mientras se escribe, sin consultar al servidor, señalando hojas repetidas, celdas fuera de la rejilla y fórmulas inválidas. | Alta |
+| **RF-108** | El sistema debe volver a validar la plantilla en el servidor al publicarla, y rechazar la publicación si existen diagnósticos. | Alta |
+| **RF-109** | El sistema debe conservar una instantánea de cada versión publicada y permitir traerla de nuevo al borrador. | Alta |
+| **RF-110** | El sistema debe permitir descartar los cambios sin publicar, devolviendo la plantilla a su última versión publicada. | Media |
+| **RF-111** | El editor debe replicar las capacidades de la hoja de cálculo del diseñador: rejilla de 250 × 50, paneles inmovilizados, formato de celda, regiones, vinculaciones y construcción de fórmulas señalando celdas. | Alta |
+| **RF-112** | El catálogo de funciones del editor debe ofrecer las fórmulas de diseño asignadas al subtipo de la plantilla, filtradas además por su tipo (diseño o costo). | Alta |
+| **RF-113** | La biblioteca de plantillas que consume la aplicación de operación debe devolver únicamente plantillas publicadas. | Alta |
+
+### 3.13 Ítems fantasma
+
+| ID | Requerimiento | Prioridad |
+|----|---------------|-----------|
+| **RF-114** | El sistema debe mantener un catálogo de ítems fantasma con su cabecera y su lista de componentes. | Alta |
+| **RF-115** | El sistema debe presentar el ítem sobre una rejilla equivalente a la plantilla de trabajo del cliente (columnas A a T). | Alta |
+| **RF-116** | El sistema debe calcular la referencia, la descripción del ítem y la descripción corta a partir de los campos de cabecera, permitiendo sustituir la fórmula de cada una. | Alta |
+| **RF-117** | El sistema debe calcular las tres longitudes derivadas al leer, sin almacenarlas, y advertir cuando superan su límite. | Alta |
+| **RF-118** | El sistema debe permitir importar ítems desde un archivo `.xlsx` en modo creación o de actualización, informando de los registros omitidos y sus motivos. | Alta |
+| **RF-119** | El sistema debe permitir descargar la plantilla vacía de importación y exportar el catálogo en ese mismo formato. | Media |
+| **RF-120** | El sistema debe impedir guardar un componente sin código de componente, indicando qué fila lo tiene vacío. | Alta |
+
+### 3.14 Listas de materiales
+
+| ID | Requerimiento | Prioridad |
+|----|---------------|-----------|
+| **RF-121** | El sistema debe permitir definir listas de materiales como árboles de semielaborados con su cantidad. | Alta |
+| **RF-122** | El sistema debe permitir anidar nodos a cualquier profundidad y reorganizarlos. | Media |
+| **RF-123** | El sistema debe ofrecer búsqueda sobre el catálogo de listas. | Media |
+
+### 3.15 Reglas del código de diseño
+
+| ID | Requerimiento | Prioridad |
+|----|---------------|-----------|
+| **RF-124** | El sistema debe mantener los catálogos que componen el código de un diseño: letras de potencia, letras de tensión primaria y secundaria, mapeo de segmentos SAP y formatos de sufijo. | Alta |
+| **RF-125** | El sistema debe asignar las letras de potencia y tensión por rango de valores. | Alta |
+| **RF-126** | El sistema debe componer el código de diseño en el orden definido y mostrarlo antes de guardarlo. | Alta |
+
+### 3.16 Ciclo de vida de las fórmulas de diseño
+
+| ID | Requerimiento | Prioridad |
+|----|---------------|-----------|
+| **RF-127** | El sistema debe versionar las fórmulas de diseño, conservando el historial y permitiendo recuperar una versión anterior. | Alta |
+| **RF-128** | El sistema debe registrar cada acceso al texto plano de una expresión con el usuario, la versión y el resultado, incluidos los intentos fallidos. | Alta |
+| **RF-129** | El sistema debe permitir asignar una fórmula a uno o varios subtipos de diseño y consultar las asignadas a un subtipo. | Alta |
+| **RF-130** | El sistema debe informar, antes de publicar una versión, a cuántos subtipos, diseños y sub-diseños alcanza el cambio. | Alta |
+| **RF-131** | El sistema debe identificar los sub-diseños calculados con una versión que ya no es la vigente y permitir recalcularlos de forma explícita. | Alta |
+| **RF-132** | El sistema debe permitir probar una expresión con valores de prueba sin guardarla. | Media |
+| **RF-133** | El editor de expresiones debe ofrecer el catálogo de funciones matemáticas que el motor cifrado admite realmente, distinguiéndolo del catálogo de la hoja de cálculo. | Media |
+
 ---
 
 ## 4. Requerimientos no funcionales
@@ -270,6 +324,13 @@ graph LR
 | **RNF-040** | Los frontends deben construirse con Vite y ser servibles como activos estáticos. |
 | **RNF-041** | El backend y el microservicio deben ejecutarse en Node.js LTS (20+). |
 | **RNF-042** | El sistema debe poder operar tras un reverse proxy (Nginx, Traefik, Cloudflare) sin reconfiguración del código. |
+| **RNF-043** | El motor de fórmulas debe producir el mismo resultado numérico ejecutándose en el navegador y en el servidor. No puede depender de APIs de Node ni del navegador, ni de dependencias de runtime. |
+| **RNF-044** | El motor de fórmulas no debe usar `eval` ni `new Function`: una fórmula puede provenir de un archivo cargado por un usuario y debe analizarse, no ejecutarse. |
+| **RNF-045** | Los paquetes compartidos deben consumirse fijados a un tag inmutable. Ningún componente debe apuntar a una rama. |
+| **RNF-046** | Un cambio que altere el resultado de una fórmula ya válida debe publicarse como versión mayor del paquete, aunque no modifique ninguna firma pública, y declarar la divergencia en sus notas. |
+| **RNF-047** | La validación de una plantilla debe ser síncrona y local: no debe depender de que el motor cifrado esté disponible ni consumir una petición por cada fórmula de diseño invocada. |
+| **RNF-048** | El editor de plantillas debe operar con fluidez sobre una rejilla de 250 × 50 celdas, pintando únicamente lo visible y los paneles inmovilizados. |
+| **RNF-049** | Las migraciones que transforman datos deben ser reversibles byte a byte, verificado con un ensayo previo sobre copia de la base. |
 
 ---
 
@@ -296,6 +357,10 @@ flowchart TB
         CU08[CU-008 Calcular costos]
         CU09[CU-009 Consultar inventario externo]
         CU10[CU-010 Evaluar función cifrada]
+        CU11[CU-011 Publicar plantilla de diseño]
+        CU12[CU-012 Importar ítems fantasma]
+        CU13[CU-013 Publicar versión de fórmula<br/>y recalcular]
+        CU14[CU-014 Consultar expresión cifrada]
     end
 
     A --> CU01
@@ -317,6 +382,14 @@ flowchart TB
     D --> CU09
     CU07 -.usa.-> CU10
     CU08 -.usa.-> CU10
+    A --> CU11
+    A --> CU12
+    D --> CU12
+    N --> CU12
+    A --> CU13
+    A --> CU14
+    CU13 -.requiere.-> CU14
+    CU13 -.usa.-> CU10
 ```
 
 ### 5.2 Casos de uso detallados
@@ -991,6 +1064,181 @@ sequenceDiagram
 
 ---
 
+#### CU-011 — Publicar una plantilla de diseño
+
+| Atributo | Valor |
+|----------|-------|
+| **Actor principal** | Administrador |
+| **Actores secundarios** | `project-back`, MSSQL |
+| **Disparador** | El administrador termina de editar una plantilla y decide publicarla. |
+| **Precondiciones** | La plantilla existe y tiene un borrador con al menos una hoja. |
+| **Postcondición exitosa** | La plantilla queda publicada con su versión incrementada; el borrador desaparece y los diseñadores ven la nueva versión. |
+| **Postcondición de fallo** | Nada cambia. La plantilla sigue en borrador y se devuelve la lista de problemas. |
+| **Reglas relacionadas** | RN-11, RN-12, RN-13, RN-14 |
+| **Requerimientos** | RF-106, RF-107, RF-108, RF-109, RF-113 |
+
+**Flujo principal:**
+
+1. El administrador edita celdas, formatos y hojas en el editor.
+2. El editor valida el documento localmente y muestra los diagnósticos en el panel de problemas.
+3. El editor guarda primero la estructura de hojas y después el contenido de cada hoja modificada.
+4. El administrador pulsa «Publicar».
+5. El editor guarda los cambios pendientes antes de publicar.
+6. `project-back` recupera el borrador y vuelve a validar el documento.
+7. `project-back` guarda una instantánea de la versión que se va a sustituir.
+8. `project-back` vuelca el borrador sobre `template` y `sheet`, incrementa la versión y marca la plantilla como publicada.
+9. La biblioteca que consume `project-front` pasa a servir la nueva versión.
+
+**Flujos alternativos:**
+
+- **6a.** El documento tiene diagnósticos → se devuelve 400 con la lista; no se publica nada.
+- **6b.** El borrador no tiene hojas → se rechaza con «Una plantilla sin hojas no se puede publicar».
+- **5a.** Otra sesión escribió el borrador en medio → se advierte del conflicto antes de sobrescribir.
+- **7a.** El administrador decide descartar en vez de publicar → se elimina el borrador y la plantilla vuelve a su última versión publicada.
+
+**Diagrama de secuencia:**
+
+```mermaid
+sequenceDiagram
+    actor A as Administrador
+    participant AD as project-admin
+    participant BE as project-back
+    participant DB as MSSQL
+
+    A->>AD: Edita la plantilla
+    AD->>AD: Valida localmente (sin red)
+    AD->>BE: PUT /admin/templates/:id/sheets
+    AD->>BE: PUT /admin/templates/:id/sheets/:name
+    BE->>DB: UPDATE template_draft
+    A->>AD: Publicar
+    AD->>BE: POST /admin/templates/:id/publish
+    BE->>DB: SELECT template_draft
+    BE->>BE: Valida el documento
+    alt Hay diagnósticos
+        BE-->>AD: 400 { diagnostics }
+        AD-->>A: Lista de problemas
+    else Documento válido
+        BE->>DB: INSERT template_revision
+        BE->>DB: UPDATE template, sheet
+        BE->>DB: DELETE template_draft
+        BE-->>AD: 200 { version }
+        AD-->>A: Plantilla publicada
+    end
+```
+
+---
+
+#### CU-012 — Importar ítems fantasma desde un archivo
+
+| Atributo | Valor |
+|----------|-------|
+| **Actor principal** | Administrador |
+| **Actores secundarios** | `project-back` |
+| **Disparador** | El usuario dispone de un archivo `.xlsx` con ítems fantasma preparados fuera del sistema. |
+| **Precondiciones** | El archivo sigue la estructura de la plantilla de importación. |
+| **Postcondición exitosa** | Los ítems válidos quedan registrados con sus componentes; se informa de los omitidos y sus motivos. |
+| **Postcondición de fallo** | No se registra ningún ítem y se devuelve el motivo del rechazo. |
+| **Reglas relacionadas** | RN-15, RN-16 |
+| **Requerimientos** | RF-114, RF-115, RF-118, RF-119, RF-120 |
+
+**Flujo principal:**
+
+1. El usuario descarga la plantilla vacía desde `GET /phantom-items/template`.
+2. El usuario completa el archivo fuera del sistema y lo carga.
+3. El usuario elige el modo: **creación** (omite los que ya existen) o **actualización** (los reemplaza).
+4. `project-back` valida el tamaño (máximo 10 MB) y el tipo del archivo.
+5. `project-back` recorre las filas, agrupa los componentes por ítem y valida cada registro.
+6. `project-back` registra los ítems válidos y devuelve un resumen: creados, actualizados y omitidos con su motivo.
+
+**Flujos alternativos:**
+
+- **4a.** El archivo excede 10 MB o no es `.xlsx` → 400 Bad Request.
+- **5a.** Un ítem ya existe y el modo es creación → se omite y se reporta como conflicto.
+- **5b.** Una fila no tiene código de componente → se rechaza indicando la fila.
+
+---
+
+#### CU-013 — Publicar una versión de fórmula y recalcular los sub-diseños afectados
+
+| Atributo | Valor |
+|----------|-------|
+| **Actor principal** | Administrador |
+| **Actores secundarios** | `secure-function-engine-api`, MSSQL |
+| **Disparador** | La expresión de una fórmula de diseño debe cambiar. |
+| **Precondiciones** | La fórmula existe y el administrador conoce su expresión vigente. |
+| **Postcondición exitosa** | La nueva versión queda vigente; los sub-diseños afectados quedan identificados y, si se decide, recalculados. |
+| **Postcondición de fallo** | La versión anterior sigue vigente. |
+| **Reglas relacionadas** | RN-04, RN-17, RN-19, RN-20 |
+| **Requerimientos** | RF-127, RF-130, RF-131, RF-132, RF-133 |
+
+**Flujo principal:**
+
+1. El administrador consulta el impacto: a cuántos subtipos, diseños y sub-diseños alcanza el cambio.
+2. El administrador edita la expresión, con el catálogo de funciones admitidas a la vista.
+3. El administrador prueba la expresión con valores de prueba, sin guardarla.
+4. `project-back` valida la forma `y = …`, cifra la expresión y la guarda como versión nueva, marcándola vigente.
+5. El administrador consulta los sub-diseños calculados con una versión que ya no es la vigente.
+6. El administrador ordena el recálculo de forma explícita.
+7. `project-back` recalcula y registra el resultado de cada sub-diseño.
+
+**Flujos alternativos:**
+
+- **4a.** La expresión no tiene la forma `y = …` o su sintaxis no es analizable → 400 con el motivo.
+- **4b.** La expresión invoca una función que el motor no conoce → **la validación no lo detecta**: el error aparece al calcular. El catálogo del editor existe para reducir esa clase de fallo.
+- **6a.** El administrador decide no recalcular → los sub-diseños quedan marcados como desactualizados y consultables.
+
+---
+
+#### CU-014 — Consultar la expresión de una fórmula de diseño
+
+| Atributo | Valor |
+|----------|-------|
+| **Actor principal** | Administrador |
+| **Actores secundarios** | `secure-function-engine-api`, MSSQL |
+| **Disparador** | El administrador abre una fórmula para editarla. |
+| **Precondiciones** | La fórmula existe y tiene una versión vigente. |
+| **Postcondición exitosa** | La expresión se muestra en claro y el acceso queda registrado. |
+| **Postcondición de fallo** | La expresión no se muestra; el intento queda registrado igualmente. |
+| **Reglas relacionadas** | RN-04, RN-17, RN-18 |
+| **Requerimientos** | RF-128 |
+
+**Flujo principal:**
+
+1. El administrador abre el detalle de la fórmula.
+2. `project-back` recupera la versión vigente y solicita el descifrado al motor cifrado.
+3. `project-back` registra el acceso con la fórmula, la versión, el usuario y el resultado `lectura`.
+4. La consola muestra la expresión, advirtiendo de que es confidencial y de que cada consulta queda registrada.
+
+**Flujos alternativos:**
+
+- **2a.** El motor cifrado no responde o la clave es incorrecta → se registra el acceso con resultado `fallo`, la consola informa de que la expresión no está disponible y permite editar el resto de los campos sin modificarla.
+
+**Diagrama de secuencia:**
+
+```mermaid
+sequenceDiagram
+    actor A as Administrador
+    participant AD as project-admin
+    participant BE as project-back
+    participant FN as function-engine
+    participant DB as MSSQL
+
+    A->>AD: Abrir fórmula para editar
+    AD->>BE: GET /admin/design-functions/:id
+    BE->>DB: SELECT versión vigente
+    BE->>FN: POST /function-engine/decrypt
+    alt Descifrado correcto
+        FN-->>BE: { plainTextFunction }
+        BE->>DB: INSERT access_log (outcome = lectura)
+        BE-->>AD: detalle con la expresión
+    else Fallo
+        FN-->>BE: error
+        BE->>DB: INSERT access_log (outcome = fallo)
+        BE-->>AD: detalle sin expresión + motivo
+    end
+    AD-->>A: "Confidencial · cada consulta queda registrada"
+```
+
 ---
 
 ## 6. Reglas de negocio
@@ -1007,6 +1255,16 @@ sequenceDiagram
 | **RN-08** | La jerarquía de catálogo Field → Type → SubType es obligatoria; un Type sin Field no puede registrarse. |
 | **RN-09** | La eliminación de un país debe rechazarse si tiene normas asociadas. |
 | **RN-10** | Los archivos adjuntos a una norma se almacenan referenciados; la norma es la entidad propietaria. |
+| **RN-11** | Las filas de `template` y `sheet` contienen siempre la versión publicada de una plantilla. El trabajo en curso vive aparte, en el borrador. |
+| **RN-12** | Una plantilla sin hojas no se puede publicar: no tendría nada que cargar. |
+| **RN-13** | Publicar conserva una instantánea de lo que se sustituye. Toda versión publicada es recuperable. |
+| **RN-14** | El navegador no es la autoridad sobre lo que entra a la base de datos. Toda validación hecha en el cliente se repite en el servidor antes de persistir. |
+| **RN-15** | Un valor derivado no se almacena. Las longitudes de un ítem fantasma se calculan al leer, porque un derivado persistido puede quedar en desacuerdo con la fórmula que lo produce. |
+| **RN-16** | Un componente de ítem fantasma sin código de componente no existe: esa columna es su identidad. |
+| **RN-17** | La expresión de una fórmula de diseño solo sale del servidor por el detalle de edición, y esa lectura queda registrada con usuario, versión, resultado y fecha. |
+| **RN-18** | La bitácora de accesos no contiene la expresión, ni cifrada ni en claro. |
+| **RN-19** | Publicar una versión de fórmula no recalcula los sub-diseños existentes. El recálculo es una decisión explícita, precedida por la consulta de impacto. |
+| **RN-20** | Las funciones admitidas dentro de la expresión de una fórmula de diseño son las del motor cifrado (`mathjs`), no las de la hoja de cálculo. |
 
 ---
 
@@ -1025,6 +1283,14 @@ sequenceDiagram
 | RF-080 .. RF-082 | `project-back/src/modules/accesory` (cliente HTTP a Kompass Labs) |
 | RF-090 .. RF-093 | `project-admin` (todas las pantallas) |
 | RF-100 .. RF-104 | `project-front` (todas las pantallas) |
+| RF-105 .. RF-113 | `project-back/src/modules/design` (`template-admin`) + `project-admin/src/pages/TemplateEditorPage` + `@rymel/design-template` |
+| RF-114 .. RF-120 | `project-back/src/modules/phantom-item` + `project-admin/src/pages/PhantomItem*` |
+| RF-121 .. RF-123 | `project-back/src/modules/bill-of-materials` + `project-admin` (BOM) |
+| RF-124 .. RF-126 | `project-back/src/modules/design-code-rules` + `project-admin/src/pages/DesignCodeRules*` |
+| RF-127 .. RF-133 | `project-back/src/modules/design` (`design-function-admin`) + `project-admin/src/components/formula` |
+| RNF-043 .. RNF-046 | `@rymel/formula-engine`, `@rymel/design-template` |
+| RNF-047 .. RNF-048 | `@rymel/design-template` + `project-admin` (editor de plantillas) |
+| RNF-049 | `project-back/src/db/migrations` + `project-back/src/db/scripts` |
 
 ---
 
@@ -1035,3 +1301,4 @@ Cualquier modificación a este documento debe registrarse en la tabla siguiente 
 | Versión | Fecha | Autor | Descripción del cambio |
 |---------|-------|-------|------------------------|
 | 1.0.0 | 2026-05-06 | Alex Pinaida | Línea base inicial: requerimientos funcionales, no funcionales, casos de uso detallados con diagramas y reglas de negocio. |
+| 1.1.0 | 2026-08-28 | Alex Pinaida | Veintinueve requerimientos funcionales nuevos (RF-105 a RF-133) para administración de plantillas de diseño, ítems fantasma, listas de materiales, reglas del código de diseño y ciclo de vida de las fórmulas. Siete requerimientos no funcionales nuevos (RNF-043 a RNF-049) sobre determinismo del cálculo, portabilidad de los paquetes compartidos, versionado por resultado y reversibilidad de migraciones. Cuatro casos de uso nuevos (CU-011 a CU-014). Diez reglas de negocio nuevas (RN-11 a RN-20). Trazabilidad ampliada. |
