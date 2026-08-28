@@ -1,9 +1,9 @@
 # Documentación del Proyecto Rymel
 
 **Cliente:** Rymel
-**Versión del paquete documental:** 1.0.0
+**Versión del paquete documental:** 1.1.0
 **Autor:** Alex Pinaida
-**Fecha de emisión:** 2026-05-06
+**Fecha de emisión:** 2026-08-28
 **Estado:** Entregable formal — Avance de documentación funcional y técnica
 
 ---
@@ -19,14 +19,16 @@ Este paquete documental presenta el avance consolidado de la documentación func
 
 ## 2. Alcance del paquete
 
-El paquete cubre los cuatro componentes que integran la plataforma:
+El paquete cubre los seis componentes que integran la plataforma: cuatro desplegables y dos paquetes compartidos.
 
 | # | Componente | Tipo | Rol funcional |
 |---|------------|------|---------------|
 | 1 | `project-back` | API REST (NestJS) | Núcleo de negocio, persistencia y orquestación |
 | 2 | `project-front` | SPA Web (React) | Aplicación de ingeniería de normas y diseños |
-| 3 | `project-admin` | SPA Web (React) | Consola administrativa de usuarios y roles |
+| 3 | `project-admin` | SPA Web (React) | Consola de autoría de ingeniería y administración del sistema |
 | 4 | `secure-function-engine-api` | Microservicio (NestJS) | Cifrado y evaluación segura de fórmulas de diseño |
+| 5 | `@rymel/formula-engine` | Paquete compartido (TypeScript) | Motor de fórmulas de hoja de cálculo, común a los tres componentes que calculan |
+| 6 | `@rymel/design-template` | Paquete compartido (TypeScript) | Contrato de las plantillas de diseño: forma canónica, serialización y validación |
 
 ## 3. Estructura del paquete documental
 
@@ -61,6 +63,7 @@ Cada incremento debe registrarse en la tabla de control (§6) y en la tabla de c
 | Versión | Fecha | Autor | Descripción |
 |---------|-------|-------|-------------|
 | 1.0.0 | 2026-05-06 | Alex Pinaida | Línea base inicial del paquete documental — avance de documentación funcional y técnica para presentación al cliente Rymel. Incluye SRS, arquitectura técnica, especificación funcional/módulos y estructura web/plan de fases. |
+| 1.1.0 | 2026-08-28 | Alex Pinaida | Incorporación de los dos paquetes compartidos al alcance y de cinco módulos funcionales: administración de plantillas de diseño, ítems fantasma, listas de materiales, reglas del código de diseño y ciclo de vida de las fórmulas de diseño. Actualiza los cuatro documentos: 29 requerimientos funcionales, 7 no funcionales, 4 casos de uso y 10 reglas de negocio nuevos (DOC-01); paquetes compartidos, modelo de datos ampliado y ADR-06 a ADR-10 (DOC-02); cinco módulos nuevos y reescritura de la consola administrativa (DOC-03); mapa de navegación ampliado, flujo de publicación de plantilla y gobernanza de paquetes (DOC-04). |
 
 > Las versiones cerradas se archivan como snapshots inmutables en [`releases/`](./releases/). Para crear un nuevo snapshot, usa `./releases/snapshot.sh <versión>` (consulta [`releases/README.md`](./releases/README.md) para detalles).
 
@@ -74,3 +77,8 @@ Cada incremento debe registrarse en la tabla de control (§6) y en la tabla de c
 | **Función de Diseño** | Expresión matemática cifrada que calcula valores derivados (cantidades, dimensiones, costos). |
 | **SAP Reference** | Identificador del elemento en el sistema SAP del cliente. |
 | **Function Engine** | Microservicio dedicado al cifrado y evaluación de fórmulas. |
+| **Plantilla de diseño** | Libro tipo hoja de cálculo que define la estructura y las fórmulas sobre las que se construye un diseño. Se administra en `project-admin` y se consume en `project-front`. |
+| **Borrador** | Documento de una plantilla mientras se edita, separado de la versión publicada. Los diseñadores no lo ven. |
+| **Ítem fantasma** | Agrupador de materiales que SAP consume como una sola referencia, con su cabecera y su lista de componentes. |
+| **Lista de materiales (BOM)** | Árbol de semielaborados con su cantidad. |
+| **Paquete compartido** | Biblioteca TypeScript sin dependencias de runtime que varios componentes instalan fijada a un tag inmutable. |
