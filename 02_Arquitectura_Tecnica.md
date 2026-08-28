@@ -2,9 +2,9 @@
 
 **Proyecto:** Plataforma Rymel
 **Cliente:** Rymel
-**Versión:** 1.0.0
+**Versión:** 1.1.0
 **Autor:** Alex Pinaida
-**Fecha:** 2026-05-06
+**Fecha:** 2026-08-28
 
 ---
 
@@ -16,7 +16,7 @@ Este documento describe la arquitectura técnica de la **Plataforma Rymel**: sus
 
 ### 1.2 Alcance
 
-Cubre los cuatro componentes técnicos del sistema:
+Cubre los seis componentes técnicos del sistema: cuatro desplegables y dos paquetes compartidos que se consumen como dependencia.
 
 | Componente | Tipo | Puerto por defecto | Repositorio |
 |------------|------|---------------------|-------------|
@@ -24,18 +24,46 @@ Cubre los cuatro componentes técnicos del sistema:
 | `project-front` | SPA Web (React + Vite) | `5173` (dev) | `Rymel/project-front` |
 | `project-admin` | SPA Web (React + Vite) | `5174` (dev) | `Rymel/project-admin` |
 | `secure-function-engine-api` | Microservicio (NestJS) | `5000` | `Rymel/secure-function-engine-api` |
+| `@rymel/formula-engine` | Paquete compartido (TypeScript) | — | `JaviAPS94/rymel-formula-engine` |
+| `@rymel/design-template` | Paquete compartido (TypeScript) | — | `JaviAPS94/rymel-design-template` |
+
+Los dos paquetes no se despliegan: se instalan en los componentes que los necesitan. Su incorporación es el cambio arquitectónico más relevante desde la versión 1.0.0 del paquete documental y se detalla en §2, §3.5, §3.6 y ADR-06.
 
 ---
 
 ## 2. Estilo arquitectónico
 
-La plataforma adopta una arquitectura **cliente-servidor con segregación funcional y un microservicio especializado**:
+La plataforma adopta una arquitectura **cliente-servidor con segregación funcional, un microservicio especializado y un núcleo de cálculo compartido**:
 
 - **Frontend** desacoplado en dos SPAs con responsabilidades distintas (operación vs administración).
 - **Backend monolítico modular** organizado por dominio (NestJS), que actúa como Backend-for-Frontend único.
 - **Microservicio dedicado** a operaciones criptográficas y evaluación de fórmulas, aislando un dominio sensible.
+- **Paquetes compartidos** que concentran el cálculo de fórmulas y el contrato de las plantillas de diseño, de modo que los tres componentes que los usan produzcan el mismo resultado.
 - **Base de datos relacional** central (MSSQL).
 - **Integración con catálogo externo** de Kompass Labs vía REST.
+
+### 2.1 Núcleo de cálculo compartido
+
+Hasta la versión 1.0.0 el motor de fórmulas de las hojas de diseño vivía duplicado dentro de `project-front`. La consecuencia práctica es que un diseño recalculado en el servidor podía dejar de coincidir con lo que el usuario había visto en pantalla, sin que ninguno de los dos resultados fuera más confiable que el otro.
+
+Ese motor se extrajo a **`@rymel/formula-engine`** y el contrato de las plantillas a **`@rymel/design-template`**. La regla que gobierna ambos paquetes es que **el resultado numérico forma parte del contrato**: un cambio que altere el valor de una fórmula ya válida se publica como versión mayor, aunque no modifique ninguna firma pública.
+
+Los paquetes se distribuyen por repositorio Git y **se instalan fijados a un tag inmutable**, nunca a una rama:
+
+```json
+"@rymel/formula-engine": "github:JaviAPS94/rymel-formula-engine#v1.8.0",
+"@rymel/design-template": "github:JaviAPS94/rymel-design-template#v2.0.0"
+```
+
+Cada consumidor fija su propia versión y actualiza cuando decide hacerlo. Una publicación no debe cambiarle el resultado a un repositorio que no la pidió.
+
+| Consumidor | `@rymel/formula-engine` | `@rymel/design-template` |
+|------------|------------------------|--------------------------|
+| `project-back` | v1.6.0 | v2.0.0 |
+| `project-front` | v1.8.0 | v2.0.0 |
+| `project-admin` | v1.8.0 | v2.0.0 |
+
+`project-back` permanece en v1.6.0 de forma deliberada: las versiones posteriores solo añaden utilidades de interfaz —la construcción de fórmulas señalando celdas— que el servidor no utiliza.
 
 ```mermaid
 graph TB
@@ -52,6 +80,11 @@ graph TB
     subgraph Capa de Aplicación
         BE[project-back<br/>NestJS 10 + TypeORM]
         FE[secure-function-engine-api<br/>NestJS 11 + crypto-js + mathjs]
+    end
+
+    subgraph Paquetes compartidos
+        MOT["@rymel/formula-engine<br/>motor de fórmulas"]
+        CON["@rymel/design-template<br/>contrato de plantillas"]
     end
 
     subgraph Capa de Datos
@@ -71,6 +104,13 @@ graph TB
     BE -- REST interno --> FE
     BE -- HTTPS + API Key --> KL
     BE -. referencia SAP .-> SAP
+
+    F -.- MOT
+    AD -.- MOT
+    BE -.- MOT
+    F -.- CON
+    AD -.- CON
+    BE -.- CON
 ```
 
 ---
@@ -135,6 +175,55 @@ graph TB
 | HTTP | node-fetch | 2.x |
 | Configuración | dotenv | 16.x |
 
+### 3.5 `@rymel/formula-engine` (motor de fórmulas)
+
+| Categoría | Tecnología | Versión |
+|-----------|------------|---------|
+| Lenguaje | TypeScript | 5.9 |
+| Dependencias de runtime | ninguna | — |
+| Formatos de distribución | ESM + CommonJS | — |
+| Pruebas | Vitest | 4.x |
+| Versión vigente | — | 1.8.0 |
+
+Dos restricciones gobiernan el paquete y se verifican en cada compilación con `npm run check:deps`:
+
+1. **Cero dependencias de runtime y ninguna API de Node ni del navegador.** El mismo código tiene que dar el mismo número en el servidor y en el navegador.
+2. **Nada de `eval` ni `new Function`.** Las fórmulas se analizan —tokenización, notación polaca inversa, evaluación sobre pila—, no se ejecutan como JavaScript. Una fórmula puede provenir de un `.xlsx` cargado por un usuario.
+
+Responsabilidades:
+
+- Evaluación de fórmulas de hoja de cálculo, con funciones incorporadas en español y su alias en inglés (`SUMA/SUM`, `SI/IF`, `BUSCARV/VLOOKUP`, trigonométricas, redondeo, texto).
+- Grafo de dependencias entre celdas y orden de recálculo, con detección de ciclos.
+- Referencias entre hojas (`Hoja1!A1`) y entre instancias de un mismo diseño (`costos:Hoja1!A1`).
+- Reconocimiento, ordenación y **agrupación por lote** de las llamadas a fórmulas de diseño cifradas, cuya resolución se delega en un puerto que inyecta el consumidor.
+- Análisis estático de una hoja sin evaluarla (`analyzeSheet`): sintaxis, hojas inexistentes, funciones desconocidas, aridad incorrecta y ciclos.
+- Máquina de estados para construir fórmulas señalando celdas, compartida por el diseñador y el editor de plantillas.
+
+Dos particularidades documentadas del motor, heredadas del evaluador anterior y conservadas para no alterar el resultado de los diseños ya guardados:
+
+- Los argumentos se separan con `,` **o con `;`**, indistintamente. El `;` es lo que produce Excel en la configuración regional en la que se escriben las plantillas.
+- En `BUSCARV`, el cuarto argumento **está invertido respecto de Excel**: `TRUE` significa búsqueda exacta. Alinearlo cambiaría números ya calculados, de modo que es una decisión con verificación en sombra por delante, no una corrección pendiente.
+
+### 3.6 `@rymel/design-template` (contrato de plantillas)
+
+| Categoría | Tecnología | Versión |
+|-----------|------------|---------|
+| Lenguaje | TypeScript | 5.9 |
+| Dependencias de runtime | ninguna | — |
+| Pruebas | Vitest | 4.x |
+| Versión vigente | — | 2.0.0 |
+
+Define la forma canónica de una plantilla de diseño —`TemplateDocument`, `TemplateSheet`, `TemplateCell`— y las funciones que traducen entre esa forma y la persistida en base de datos (`readTemplate` / `writeTemplate`, `readSheet` / `writeSheet`).
+
+Concentra además:
+
+- **Validación** de un documento antes de publicarlo: hojas sin nombre o repetidas, celdas fuera de la rejilla de 250 × 50, fórmulas inválidas.
+- **Diagnósticos** por celda, apoyados en el análisis estático del motor.
+- **Normalización de decimales con coma**, que el motor trunca dentro de una fórmula.
+- **Celdas de gráfico** (`DRAW:`), que no son fórmulas y no registran precedentes.
+
+La versión 2.0.0 retiró cuatro campos espejo que duplicaban información ya presente en el documento. El paquete mantiene un mecanismo explícito de campos obsoletos (`DEPRECATED_FIELDS` / `RETIRED_FIELDS`) que declara en qué versión desaparece cada uno.
+
 ---
 
 ## 4. Vista de componentes
@@ -145,12 +234,14 @@ graph LR
         FP[Pages<br/>Login / Norms / Designs]
         FC[Context<br/>Auth, Norm]
         FS[Store<br/>RTK Query APIs]
+        FSS[SpreadSheet<br/>diseñador tipo Excel]
     end
 
     subgraph project-admin
-        AP[Pages<br/>Login / Dashboard / Users]
-        AS[Services<br/>api.ts, authService, userService]
+        AP[Pages<br/>Users / Fórmulas / Plantillas<br/>Fantasmas / BOM / Reglas de código]
+        AS[Services<br/>api.ts + servicios por dominio]
         AZ[Zustand authStore]
+        AG[Editor de plantillas<br/>rejilla virtualizada]
     end
 
     subgraph project-back
@@ -166,10 +257,18 @@ graph LR
         CT[CostsModule]
         AC[AccesoryModule]
         SF[SemiFinishedModule]
+        PH[PhantomItemModule]
+        BOM[BillOfMaterialsModule]
+        DCR[DesignCodeRulesModule]
     end
 
     subgraph secure-function-engine-api
         FENGINE[FunctionEngineModule]
+    end
+
+    subgraph Paquetes compartidos
+        MOT["@rymel/formula-engine"]
+        CON["@rymel/design-template"]
     end
 
     FP --> FS
@@ -179,15 +278,27 @@ graph LR
     FS --> DS
     FS --> CO
     FS --> TY
+    FSS -.- MOT
+    FSS -.- CON
 
     AP --> AS
     AS --> AUTH
     AS --> USR
+    AS --> DS
+    AS --> PH
+    AS --> BOM
+    AS --> DCR
     AZ --- AS
+    AG -.- MOT
+    AG -.- CON
 
     DS --> FENGINE
+    DS -.- MOT
+    DS -.- CON
     AC --> KOMP[Kompass Labs API]
 ```
+
+`DesignModule` concentra el dominio de diseño y expone tres superficies distintas: la de operación que consume `project-front`, la de administración de fórmulas de diseño (`admin/design-functions`) y la de administración de plantillas (`admin/templates`), ambas restringidas al rol `ADMIN`.
 
 ---
 
@@ -312,14 +423,31 @@ erDiagram
     }
     TEMPLATE {
         uuid id PK
-        uuid designId FK
+        uuid designSubTypeId FK
+        string code
         string type
         string description
+        string status
+        int version
+        string contractVersion
     }
     SHEET {
         uuid id PK
         uuid templateId FK
         string content
+    }
+    TEMPLATE_DRAFT {
+        uuid id PK
+        uuid templateId FK
+        string document
+        timestamp updatedAt
+    }
+    TEMPLATE_REVISION {
+        uuid id PK
+        uuid templateId FK
+        int version
+        string document
+        timestamp createdAt
     }
     COST {
         uuid id PK
@@ -350,9 +478,109 @@ erDiagram
         string newValue
         timestamp changedAt
     }
+    DESIGN_FUNCTION_VERSION {
+        uuid id PK
+        uuid designFunctionId FK
+        int version
+        string expression
+        string variables
+        string constants
+        bool isCurrent
+        string createdBy
+    }
+    DESIGN_FUNCTION_ACCESS_LOG {
+        uuid id PK
+        uuid designFunctionId FK
+        uuid designFunctionVersionId FK
+        uuid userId FK
+        string userEmail
+        string outcome
+        timestamp createdAt
+    }
+    DESIGN_SUBTYPE_FUNCTION {
+        uuid id PK
+        uuid designSubtypeId FK
+        uuid designFunctionId FK
+    }
+    SUB_DESIGN_RECALCULATION {
+        uuid id PK
+        uuid subDesignId FK
+        timestamp recalculatedAt
+        string outcome
+    }
+    PHANTOM_ITEM {
+        uuid id PK
+        string itemCode
+        string finishedProductType
+        string workInProcessType
+        string phantomRootCode
+        string kvaRatingStandard
+        string reference
+        string itemDescription
+        string shortDescription
+        string unitOfMeasure
+        int referenceLengthLimit
+        string formulaOverrides
+    }
+    PHANTOM_ITEM_COMPONENT {
+        uuid id PK
+        uuid phantomItemId FK
+        int sortOrder
+        string componentItemCode
+        string description
+        decimal baseQuantity
+        decimal requiredQuantity
+        decimal requiredQuantityPerUnit
+        string componentUnitOfMeasure
+        decimal wastePercentage
+        string consumptionWarehouse
+        string formulaOverrides
+    }
+    BILL_OF_MATERIALS {
+        uuid id PK
+        string name
+        string description
+    }
+    BILL_OF_MATERIALS_NODE {
+        uuid id PK
+        uuid billOfMaterialsId FK
+        uuid parentId FK
+        uuid semiFinishedId FK
+        decimal quantity
+    }
+    DESIGN_CODE_POWER_LETTER {
+        uuid id PK
+        string letter
+        decimal rangeFrom
+        decimal rangeTo
+    }
+    DESIGN_CODE_SAP_SEGMENT_MAPPING {
+        uuid id PK
+        string segmentName
+        string value
+    }
+    DESIGN_CODE_SUFFIX_FORMAT {
+        uuid id PK
+        string pattern
+    }
+
+    TEMPLATE ||--o| TEMPLATE_DRAFT : "tiene borrador"
+    TEMPLATE ||--o{ TEMPLATE_REVISION : "conserva instantáneas"
+    DESIGN_FUNCTION ||--o{ DESIGN_FUNCTION_VERSION : versiona
+    DESIGN_FUNCTION ||--o{ DESIGN_FUNCTION_ACCESS_LOG : audita
+    DESIGN_FUNCTION ||--o{ DESIGN_SUBTYPE_FUNCTION : "se asigna a"
+    PHANTOM_ITEM ||--o{ PHANTOM_ITEM_COMPONENT : contiene
+    BILL_OF_MATERIALS ||--o{ BILL_OF_MATERIALS_NODE : contiene
+    BILL_OF_MATERIALS_NODE ||--o{ BILL_OF_MATERIALS_NODE : "se anida en"
 ```
 
-> **Nota:** El esquema se ha derivado del análisis de las 20 migraciones de TypeORM presentes en `project-back/src/db/migrations/`. Algunos campos auxiliares se omiten para legibilidad.
+> **Nota:** El esquema se ha derivado del análisis de las migraciones de TypeORM presentes en `project-back/src/db/migrations/`. Algunos campos auxiliares se omiten para legibilidad.
+
+Tres observaciones sobre el modelo introducido después de la v1.0.0:
+
+- **Las longitudes de un ítem fantasma no se almacenan.** `PHANTOM_ITEM` guarda la referencia y las descripciones; sus tres longitudes derivadas se calculan al leer. Persistir un valor derivado significa que puede quedar en desacuerdo con la fórmula que lo produce.
+- **El documento de una plantilla vive en `TEMPLATE_DRAFT` mientras se edita.** Las filas de `TEMPLATE` y `SHEET` son siempre la versión publicada, lo que permite que un administrador trabaje sin que los diseñadores vean cambios a medias (§9.4).
+- **`DESIGN_FUNCTION_ACCESS_LOG` no contiene la expresión**, ni cifrada ni en claro. Registra que hubo acceso y quién lo hizo (§7.3).
 
 ### 5.2 Migraciones versionadas
 
@@ -379,7 +607,24 @@ El proyecto cuenta con un historial completo y trazable de migraciones:
 1764901127685-user-audit-fields.ts          → Auditoría de usuarios
 1768097892882-costs.ts                      → Módulo de costos
 1771559492573-template-sheets.ts            → Hojas de plantilla
+1780272000000-bill-of-materials.ts          → Listas de materiales y sus nodos
+1784086342226-design-code-rules.ts          → Catálogos de reglas del código de diseño
+1785300000000-design-code-rules-range.ts    → Rangos en las letras de potencia y tensión
+1786000000000-fantasma.ts                   → Ítems fantasma y sus componentes
+1786100000000-phantom-item-english-naming.ts→ Normalización de nombres a inglés
+1787000000000-design-function-versions.ts   → Versionado de fórmulas de diseño
+1787100000000-design-function-access-log.ts → Bitácora de accesos a expresiones
+1787200000000-sub-design-recalculation.ts   → Registro de recálculo de sub-diseños
+1788000000000-template-publication.ts       → Estado, versión y versión de contrato
+1788100000000-sheet-nvarchar.ts             → Hojas a nvarchar(max)
+1788200000000-template-normalization.ts     → Normalización del documento persistido
+1788300000000-template-draft.ts             → Borrador de plantilla
+1788400000000-retire-mirror-fields.ts       → Retiro de los cuatro campos espejo
 ```
+
+Las migraciones posteriores a `1780272000000` corresponden a las funcionalidades incorporadas después de la línea base documental v1.0.0.
+
+**Reversibilidad byte a byte.** Las migraciones que transforman datos —`template-normalization`, `retire-mirror-fields`— se validaron con un ensayo previo sobre una copia de la base que compara el resultado de revertir contra el contenido original. Una migración de datos que no se puede deshacer sin pérdida no es reversible aunque tenga método `down`.
 
 ---
 
@@ -471,6 +716,19 @@ flowchart LR
 - Las fórmulas viajan cifradas entre `project-back` y `secure-function-engine-api`.
 - El microservicio descifra solo en memoria, evalúa con `mathjs` y retorna el resultado numérico.
 - En logs y trazas no se expone la fórmula descifrada.
+
+**Superficie de descifrado.** Existe un único punto en `project-back` capaz de obtener el texto plano de una expresión: el método `revealExpression` del servicio de versiones, que atiende el detalle de edición (`GET admin/design-functions/:id`). Ninguna otra respuesta de la API devuelve la expresión: ni el listado, ni el historial de versiones, ni el cálculo.
+
+**Bitácora de accesos.** Cada intento de lectura escribe una fila en `design_function_access_log`, incluso cuando el descifrado falla: saber que alguien intentó leer una fórmula interesa tanto como saber que la leyó.
+
+| Se registra | No se registra |
+|-------------|----------------|
+| Fórmula y versión consultadas | La expresión, ni cifrada ni en claro |
+| Identificador y correo del usuario | — |
+| Resultado (`lectura` / `fallo`) | — |
+| Fecha y hora | — |
+
+La expresión queda deliberadamente fuera: una bitácora que la incluyera anularía el cifrado, porque las bitácoras acaban en sistemas con menos control que la propia tabla.
 
 ### 7.4 Otros controles
 
@@ -572,6 +830,40 @@ sequenceDiagram
     BE-->>FE: 200 OK { result }
 ```
 
+### 9.4 Publicación de una plantilla de diseño
+
+```mermaid
+sequenceDiagram
+    actor A as Administrador
+    participant AD as project-admin
+    participant BE as project-back
+    participant DB as MSSQL
+    participant F as project-front
+
+    A->>AD: Edita celdas, formatos y hojas
+    Note over AD: Valida en el navegador con<br/>@rymel/design-template (sin red)
+    AD->>BE: PUT admin/templates/:id/sheets (estructura)
+    AD->>BE: PUT admin/templates/:id/sheets/:name (contenido)
+    BE->>DB: Escribe el documento en template_draft
+    Note over DB: template y sheet siguen<br/>conteniendo lo publicado
+
+    A->>AD: Publicar
+    AD->>BE: POST admin/templates/:id/publish
+    BE->>BE: Vuelve a validar el documento
+    alt Hay diagnósticos
+        BE-->>AD: 400 con la lista de problemas
+    else Documento válido
+        BE->>DB: Guarda instantánea en template_revision
+        BE->>DB: Vuelca el borrador a template y sheet
+        BE->>DB: version + 1, status = PUBLISHED
+        BE-->>AD: Publicada
+        F->>BE: GET de la biblioteca de plantillas
+        BE-->>F: Solo plantillas publicadas
+    end
+```
+
+La validación ocurre dos veces a propósito. La del navegador es inmediata y no gasta red; la del servidor es la que decide, porque el navegador no es la autoridad sobre lo que entra a la base de datos.
+
 ---
 
 ## 10. Calidad y observabilidad
@@ -585,6 +877,11 @@ sequenceDiagram
 | Migraciones | Versionadas y reproducibles vía TypeORM CLI (`npm run migration:run`). |
 | Documentación viva | Swagger UI expuesto en `/api/docs` del backend. |
 | Logs | Logger nativo de NestJS; recomendado integración futura con ELK/Datadog. |
+| Pruebas de los paquetes compartidos | Vitest. `@rymel/formula-engine`: 189 pruebas, incluidas las de compatibilidad contra una plantilla real de producción. `@rymel/design-template`: 96 pruebas, con un volcado literal de la tabla `template` como fixture. |
+| Verificación de portabilidad | `npm run check:deps` en cada paquete compartido: falla la compilación si aparece una dependencia de runtime, una API de Node o del navegador, o un `eval`. |
+| Scripts de verificación contra datos reales | `project-back/src/db/scripts/` contiene comprobaciones de solo lectura que se ejecutan contra la base: ensayo de migraciones, reversibilidad byte a byte, integridad de la bitácora de accesos y coherencia del filtro de fórmulas por subtipo. |
+
+**Verificación contra el entorno real.** Varias afirmaciones del sistema no se pueden comprobar leyendo código —qué funciones acepta el motor cifrado, si la bitácora de accesos se está escribiendo, si el filtro por subtipo devuelve lo asignado— y se comprueban con scripts que interrogan al servicio o a la base. Una promesa de auditoría que no se cumple es peor que no hacerla.
 
 ---
 
@@ -597,6 +894,11 @@ sequenceDiagram
 | **ADR-03** | Persistencia centralizada en MSSQL | Compatibilidad con la infraestructura del cliente y disponibilidad de TypeORM como ORM probado. |
 | **ADR-04** | RTK Query en `project-front`, React Query + Zustand en `project-admin` | El equipo administrativo es más reciente; se eligió un stack más liviano para reducir overhead. Se mantiene RTK Query en `project-front` por la complejidad de su caché de catálogos. |
 | **ADR-05** | Migraciones versionadas obligatorias | Trazabilidad completa del esquema y reproducibilidad de despliegues. |
+| **ADR-06** | Motor de fórmulas y contrato de plantillas en paquetes compartidos, consumidos por tag inmutable | Con el motor duplicado, un diseño recalculado en el servidor podía dejar de coincidir con lo que el usuario vio en pantalla. El tag inmutable evita que una publicación cambie el resultado de un repositorio que no la pidió. |
+| **ADR-07** | Cero dependencias de runtime y prohibición de `eval` en los paquetes compartidos | El mismo código corre en navegador y en servidor, y una fórmula puede provenir de un archivo cargado por un usuario. Se verifica en cada compilación. |
+| **ADR-08** | El resultado numérico es parte del contrato: alterarlo exige versión mayor | Un cambio de valor en una fórmula ya válida afecta a diseños guardados. Debe ser una decisión explícita, no un efecto colateral de una corrección. |
+| **ADR-09** | El borrador de una plantilla se guarda como documento completo, aparte de lo publicado | Permite editar sin que los diseñadores vean estados intermedios, y hace que publicar sea un volcado atómico en vez de una secuencia de escrituras parciales. |
+| **ADR-10** | Las longitudes derivadas de un ítem fantasma no se persisten | Un valor derivado almacenado puede quedar en desacuerdo con la fórmula que lo produce, y el desacuerdo no se nota hasta que alguien compara. |
 
 ---
 
@@ -616,3 +918,4 @@ Se desarrolla con detalle en DOC-04 §6. Resumen:
 | Versión | Fecha | Autor | Descripción del cambio |
 |---------|-------|-------|------------------------|
 | 1.0.0 | 2026-05-06 | Alex Pinaida | Línea base inicial: estilo arquitectónico, stack consolidado, modelo de datos, vista de despliegue, seguridad, integraciones, ADRs y roadmap técnico. |
+| 1.1.0 | 2026-08-28 | Alex Pinaida | Incorporación de los dos paquetes compartidos (`@rymel/formula-engine`, `@rymel/design-template`) al alcance, con su política de consumo por tag inmutable (§1.2, §2.1, §3.5, §3.6). Vista de componentes actualizada con los módulos añadidos. Modelo de datos ampliado con borrador y revisiones de plantilla, versionado y bitácora de fórmulas de diseño, ítems fantasma, listas de materiales y reglas del código de diseño. Nueva secuencia de publicación de plantilla (§9.4). Bitácora de accesos documentada en §7.3. ADR-06 a ADR-10. |
