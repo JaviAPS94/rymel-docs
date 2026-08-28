@@ -1,0 +1,17 @@
+Snapshot del paquete documental Rymel
+======================================
+Versión:       v1.1.0
+Fecha:         2026-08-28 08:38:47 -0500
+Generado por:  alex.pinaida @ ECC02FV1JPQ05P.local
+Archivos:      6
+
+Contenido:
+  01_Especificacion_Requerimientos_SRS.md (61796 bytes)
+  02_Arquitectura_Tecnica.md (37153 bytes)
+  03_Especificacion_Funcional_Modulos.md (33778 bytes)
+  04_Estructura_Web_y_Plan_Fases.md (24105 bytes)
+  CLAUDE.md (5844 bytes)
+  README.md (6801 bytes)
+
+Este snapshot es INMUTABLE. Cualquier corrección debe aplicarse a los
+documentos vivos en docs/ y publicarse como una nueva versión.
