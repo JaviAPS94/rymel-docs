@@ -546,8 +546,8 @@ La importación admite dos modos: **`create`**, que reporta como omitido el íte
 
 | Atributo | Valor |
 |----------|-------|
-| **Responsabilidad** | Definir listas de materiales como árboles de semielaborados con su cantidad. |
-| **Entidades** | `BillOfMaterials`, `BillOfMaterialsNode` |
+| **Responsabilidad** | Definir listas de materiales como árboles de semielaborados con su cantidad, las familias de fantasmas que cuelgan de ellos y los Tipos PT que soporta cada estructura. |
+| **Entidades** | `BillOfMaterials`, `BillOfMaterialsNode`, `BillOfMaterialsNodePhantomFamily`, `BillOfMaterialsProductType` |
 | **Roles autorizados** | `ADMIN`, `NORM` (escritura); `DESIGN` (lectura) |
 
 **Operaciones**
@@ -563,11 +563,19 @@ La importación admite dos modos: **`create`**, que reporta como omitido el íte
 | POST | `bill-of-materials/:id/nodes` | Añadir un nodo. |
 | PATCH | `bill-of-materials/nodes/:nodeId` | Editar un nodo. |
 | DELETE | `bill-of-materials/nodes/:nodeId` | Quitar un nodo. |
+| POST | `bill-of-materials/nodes/:nodeId/phantom-families` | Colgar familias de fantasmas de un semielaborado. |
+| DELETE | `bill-of-materials/node-phantom-families/:id` | Quitar una familia del árbol. |
+| PUT | `bill-of-materials/:id/product-types` | Fijar los Tipos PT que soporta la estructura. |
+| GET | `bill-of-materials/:id/phantom-families/:familyId/items` | Fantasmas de una familia que ofrece la estructura. |
+| GET | `phantom-items/product-types` | Tipos PT existentes en los fantasmas, con su cuenta. |
 
 **Reglas**
 
 - RN-BOM-01: Cada nodo apunta a un semielaborado y puede tener un nodo padre, lo que permite anidar la lista a cualquier profundidad.
-- RN-BOM-02: Eliminar un nodo con hijos elimina la rama completa.
+- RN-BOM-02: Eliminar un nodo con hijos elimina la rama completa, con las familias de fantasmas que colgaban de ella.
+- RN-BOM-03: Una familia de fantasmas cuelga de un semielaborado, es hoja y no se repite bajo el mismo nodo. El detalle la devuelve en `phantomFamilies`, aparte de `children`, para que quien solo lee semielaborados no cambie.
+- RN-BOM-04: Una familia ofrece sus fantasmas cuyo Tipo PT coincide con uno de la estructura; una estructura sin tipos ofrece todos.
+- RN-BOM-05: Un proceso de fantasmas con familias en una estructura no se puede dar de baja.
 
 ---
 
